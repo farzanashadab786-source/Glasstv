@@ -1,3 +1,4 @@
+
 name: Build GlassTV 1.1 APK
 
 on:
@@ -13,27 +14,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract project if ZIP exists
+      - name: Extract GlassTV project
         run: |
           mkdir -p src
 
-          if [ -f "GlassTV.zip" ]; then
-            unzip -q GlassTV.zip -d src
+          if [ -f "GlassTV-1.1-Liquid-Frosted-Clock.zip" ]; then
+            unzip -q "GlassTV-1.1-Liquid-Frosted-Clock.zip" -d src
+          elif [ -f "GlassTV.zip" ]; then
+            unzip -q "GlassTV.zip" -d src
           else
-            echo "No GlassTV.zip found. Checking repository files..."
+            echo "ERROR: GlassTV ZIP not found"
+            exit 1
           fi
 
       - name: Locate Android project
         run: |
-          if [ -f "src/GlassTV/app/build.gradle.kts" ]; then
-            echo "PROJECT_DIR=src/GlassTV" >> $GITHUB_ENV
-          elif [ -f "src/app/build.gradle.kts" ]; then
+          if [ -f "src/app/build.gradle.kts" ]; then
             echo "PROJECT_DIR=src" >> $GITHUB_ENV
-          elif [ -f "app/build.gradle.kts" ]; then
-            echo "PROJECT_DIR=." >> $GITHUB_ENV
+          elif [ -f "src/GlassTV/app/build.gradle.kts" ]; then
+            echo "PROJECT_DIR=src/GlassTV" >> $GITHUB_ENV
           else
-            echo "ERROR: Could not find app/build.gradle.kts"
-            find . -maxdepth 4 -type f | head -100
+            echo "ERROR: Android project not found"
+            find src -maxdepth 4 -type f
             exit 1
           fi
 
@@ -48,7 +50,7 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build GlassTV APK
+      - name: Build APK
         run: gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon
 
       - name: Upload APK
