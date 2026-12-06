@@ -1,28 +1,59 @@
-name: Build APK
+name: Build GlassTV 1.1 APK
+
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip project
-        run: unzip -q GlassTV.zip -d src
-      - uses: actions/setup-java@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project if ZIP exists
+        run: |
+          mkdir -p src
+
+          if [ -f "GlassTV.zip" ]; then
+            unzip -q GlassTV.zip -d src
+          else
+            echo "No GlassTV.zip found. Checking repository files..."
+          fi
+
+      - name: Locate Android project
+        run: |
+          if [ -f "src/GlassTV/app/build.gradle.kts" ]; then
+            echo "PROJECT_DIR=src/GlassTV" >> $GITHUB_ENV
+          elif [ -f "src/app/build.gradle.kts" ]; then
+            echo "PROJECT_DIR=src" >> $GITHUB_ENV
+          elif [ -f "app/build.gradle.kts" ]; then
+            echo "PROJECT_DIR=." >> $GITHUB_ENV
+          else
+            echo "ERROR: Could not find app/build.gradle.kts"
+            find . -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-      - name: Accept Android licenses
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-      - uses: gradle/actions/setup-gradle@v4
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.7
-      - name: Build debug APK
-        run: cd src/GlassTV && gradle :app:assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+          gradle-version: "8.9"
+
+      - name: Build GlassTV APK
+        run: gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: GlassTV-debug-apk
-          path: src/GlassTV/app/build/outputs/apk/debug/*.apk
+          name: GlassTV-1.1-debug
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
