@@ -18,8 +18,8 @@ jobs:
         run: |
           mkdir -p src
 
-          if [ -f "GlassTV-1.1-Liquid-Frosted-Clock.zip" ]; then
-            unzip -q "GlassTV-1.1-Liquid-Frosted-Clock.zip" -d src
+          if [ -f "GlassTV-1.1-Openable-App-Fix.zip" ]; then
+            unzip -q "GlassTV-1.1-Openable-App-Fix.zip" -d src
           elif [ -f "GlassTV.zip" ]; then
             unzip -q "GlassTV.zip" -d src
           else
