@@ -1,10 +1,12 @@
-
-name: Build GlassTV 1.1 APK
+name: Build Nexus TVOS APK
 
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -14,30 +16,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract GlassTV project
+      - name: Extract Nexus TVOS project (if uploaded as a ZIP)
         run: |
-          mkdir -p src
-
-          if [ -f "GlassTV-1.1-Openable-App-Fix.zip" ]; then
-            unzip -q "GlassTV-1.1-Openable-App-Fix.zip" -d src
-          elif [ -f "GlassTV.zip" ]; then
-            unzip -q "GlassTV.zip" -d src
+          ZIP="$(ls NexusTVOS*.zip nexus*.zip tvOS*.zip 2>/dev/null | head -n 1 || true)"
+          if [ -n "$ZIP" ]; then
+            echo "Extracting $ZIP"
+            mkdir -p zipsrc
+            unzip -q "$ZIP" -d zipsrc
           else
-            echo "ERROR: GlassTV ZIP not found"
-            exit 1
+            echo "No ZIP found, using repository files directly"
           fi
 
-      - name: Locate Android project
+      - name: Locate project (folder with build.sh + AndroidManifest.xml)
         run: |
-          if [ -f "src/app/build.gradle.kts" ]; then
-            echo "PROJECT_DIR=src" >> $GITHUB_ENV
-          elif [ -f "src/GlassTV/app/build.gradle.kts" ]; then
-            echo "PROJECT_DIR=src/GlassTV" >> $GITHUB_ENV
-          else
-            echo "ERROR: Android project not found"
-            find src -maxdepth 4 -type f
+          DIR=""
+          for d in . zipsrc zipsrc/* zipsrc/*/*; do
+            if [ -f "$d/build.sh" ] && [ -f "$d/AndroidManifest.xml" ]; then DIR="$d"; break; fi
+          done
+          if [ -z "$DIR" ]; then
+            echo "ERROR: project not found (need build.sh and AndroidManifest.xml in the same folder)"
+            find . -maxdepth 3 -not -path './.git/*' | head -60
             exit 1
           fi
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Project: $DIR"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -45,17 +47,52 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Point the in-app updater at this repo
+        run: |
+          F="$(find "$PROJECT_DIR/src" -name AppUpdater.java | head -n 1)"
+          [ -n "$F" ] && sed -i "s#NEXUS_REPO_PLACEHOLDER#${{ github.repository }}#g" "$F" || true
+
+      - name: Load release signing key (optional)
+        env:
+          KS_B64: ${{ secrets.NEXUS_KEYSTORE_B64 }}
+          KS_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/nexus.jks"
+            echo "RELEASE_KEYSTORE=$RUNNER_TEMP/nexus.jks" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=${KS_ALIAS:-nexus}" >> "$GITHUB_ENV"
+          else
+            echo "No NEXUS_KEYSTORE_B64 secret: using a throwaway debug key (updates will not install over older builds)."
+          fi
 
       - name: Build APK
-        run: gradle -p "$PROJECT_DIR" :app:assembleDebug --no-daemon
+        env:
+          RELEASE_KEYSTORE_PASS: ${{ secrets.NEXUS_KEYSTORE_PASS }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          cd "$PROJECT_DIR"
+          chmod +x build.sh
+          ./build.sh
+          cp build/tvos-home.apk build/NexusTVOS.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: GlassTV-1.1-debug
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          name: NexusTVOS-apk
+          path: ${{ env.PROJECT_DIR }}/build/NexusTVOS.apk
           if-no-files-found: error
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Nexus TVOS 1.0.${{ github.run_number }}
+          files: ${{ env.PROJECT_DIR }}/build/NexusTVOS.apk
